@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">ره‌نگار</string>
+    <string name="nav_today">امروز</string>
+    <string name="nav_plans">برنامه‌ها</string>
+    <string name="nav_timer">زمان‌سنج</string>
+    <string name="nav_analytics">پایش و نقشه</string>
+    <string name="subtitle_app">برنامه‌ریزی و پایش تحصیلی و کاری</string>
+    <string name="action_add_plan">برنامه جدید</string>
+    <string name="action_log_time">ثبت زمان فعالیت</string>
+    <string name="action_add_task">کار روزانه جدید</string>
+    <string name="action_start_timer">شروع زمان‌سنج</string>
+    <string name="action_save">ذخیره</string>
+    <string name="action_cancel">انصراف</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">ویرایش</string>
+    <string name="cd_app_hero">تصویر میز برنامه‌ریزی تحصیلی و کاری</string>
+    <string name="cd_previous_period">بازه قبلی</string>
+    <string name="cd_next_period">بازه بعدی</string>
+    <string name="cd_start_timer">شروع زمان‌سنجی برای این برنامه</string>
+    <string name="cd_delete_item">حذف مورد</string>
+</resources>

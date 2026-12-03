@@ -1,0 +1,6 @@
+{
+  "name": "ره‌نگار",
+  "description": "سامانه جامع مدیریت، برنامه‌ریزی تحصیلی و کاری، زمان‌سنجی فعالیت‌ها و پایش پیشرفت روزانه، هفتگی، ماهانه و سالانه",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
