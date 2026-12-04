@@ -112,4 +112,98 @@ class TimeAnalyticsCalculatorTest {
         assertEquals(365, yearly.yearlyDayCells.size)
         assertEquals(210, yearly.totalMinutes)
     }
+
+    @Test
+    fun subMinuteSession_updatesStreakAndTotalSeconds() {
+        val today = JalaliCalendar.toEpochDay(1405, 9, 11)
+        val log = ActivityLogEntity(
+            id = 10L,
+            title = "مرور سریع",
+            category = PlanCategory.ACADEMIC.name,
+            epochDay = today,
+            startTimeMillis = 1700000000000L,
+            endTimeMillis = 1700000045000L,
+            durationSeconds = 45L,
+        )
+        val daily = TimeAnalyticsCalculator.calculate(
+            period = AnalyticsPeriod.DAILY,
+            offset = 0,
+            todayEpochDay = today,
+            plans = emptyList(),
+            logs = listOf(log),
+            dailyGoalMinutes = 120,
+        )
+        assertEquals(45L, daily.totalSeconds)
+        assertEquals(1, daily.currentStreakDays)
+        assertEquals(1, daily.activeDaysCount)
+    }
+
+    @Test
+    fun goalVariance_computesPaceExpectedVarianceAndStatus() {
+        val today = JalaliCalendar.toEpochDay(1405, 9, 9) // 3rd day of week (Sat=7, Sun=8, Mon=9)
+        val planBehind = StudyPlanEntity(
+            id = 1L,
+            title = "ریاضی",
+            category = PlanCategory.ACADEMIC.name,
+            periodType = PlanPeriodType.WEEKLY.name,
+            targetMinutes = 700, // 100/day -> expected by day 3 = 300 mins
+        )
+        val planAhead = StudyPlanEntity(
+            id = 2L,
+            title = "کدنویسی",
+            category = PlanCategory.WORK.name,
+            periodType = PlanPeriodType.WEEKLY.name,
+            targetMinutes = 350, // 50/day -> expected by day 3 = 150 mins
+        )
+        val logs = listOf(
+            ActivityLogEntity(
+                id = 1L,
+                planId = 1L,
+                title = "ریاضی",
+                category = PlanCategory.ACADEMIC.name,
+                epochDay = today,
+                startTimeMillis = 1700000000000L,
+                endTimeMillis = 1700003600000L,
+                durationSeconds = 3600L, // 60 mins -> pace variance = 60 - 300 = -240 (CRITICAL_GAP)
+            ),
+            ActivityLogEntity(
+                id = 2L,
+                planId = 2L,
+                title = "کدنویسی",
+                category = PlanCategory.WORK.name,
+                epochDay = today,
+                startTimeMillis = 1700004000000L,
+                endTimeMillis = 1700016000000L,
+                durationSeconds = 12000L, // 200 mins -> pace variance = 200 - 150 = +50 (AHEAD)
+            ),
+        )
+
+        val weekly = TimeAnalyticsCalculator.calculate(
+            period = AnalyticsPeriod.WEEKLY,
+            offset = 0,
+            todayEpochDay = today,
+            plans = listOf(planBehind, planAhead),
+            logs = logs,
+            dailyGoalMinutes = 150,
+        )
+
+        assertEquals(3, weekly.elapsedDaysInRange)
+        assertEquals(4, weekly.remainingDaysInRange)
+
+        val mathSummary = weekly.planProgressList.first { it.plan.id == 1L }
+        assertEquals(300, mathSummary.expectedMinutesToDate)
+        assertEquals(-240, mathSummary.paceVarianceMinutes)
+        assertEquals(com.example.util.VarianceStatus.CRITICAL_GAP, mathSummary.varianceStatus)
+
+        val codeSummary = weekly.planProgressList.first { it.plan.id == 2L }
+        assertEquals(150, codeSummary.expectedMinutesToDate)
+        assertEquals(50, codeSummary.paceVarianceMinutes)
+        assertEquals(com.example.util.VarianceStatus.AHEAD, codeSummary.varianceStatus)
+
+        // Most behind goal is sorted first
+        assertEquals(1L, weekly.planProgressList.first().plan.id)
+
+        assertEquals("۰۰:۰۱:۰۵", JalaliCalendar.formatPrecisionClock(65L))
+        assertEquals("−۴ ساعت", JalaliCalendar.formatSignedMinutesFa(-240))
+    }
 }

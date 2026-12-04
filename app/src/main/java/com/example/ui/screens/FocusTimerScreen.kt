@@ -106,11 +106,13 @@ fun FocusTimerScreen(
 
     val startTotalMin = calcStartHour * 60 + calcStartMinute
     val endTotalMin = calcEndHour * 60 + calcEndMinute
-    val calculatedMinutes = if (endTotalMin > startTotalMin) {
-        endTotalMin - startTotalMin
-    } else {
-        (24 * 60 - startTotalMin) + endTotalMin
-    }.coerceIn(1, 1440)
+    val isEqualRange = endTotalMin == startTotalMin
+    val crossesMidnight = endTotalMin < startTotalMin
+    val calculatedMinutes = when {
+        endTotalMin > startTotalMin -> endTotalMin - startTotalMin
+        endTotalMin < startTotalMin -> (24 * 60 - startTotalMin) + endTotalMin
+        else -> 0
+    }.coerceIn(0, 1440)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -119,7 +121,8 @@ fun FocusTimerScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
+                .widthIn(max = 720.dp)
+                .testTag("timer_lazy_column"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -227,21 +230,27 @@ fun FocusTimerScreen(
                                     0L
                                 }
                                 Text(
-                                    text = JalaliCalendar.formatClockTimer(clockSeconds),
+                                    text = JalaliCalendar.formatPrecisionClock(clockSeconds),
                                     style = MaterialTheme.typography.displaySmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
+                                        fontFeatureSettings = "tnum",
                                     ),
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = when {
-                                        !active.isActive -> "آماده شروع"
-                                        active.isRunning -> "در حال ثبت زمان"
+                                        !active.isActive -> "آماده شروع • دقت ثانیه‌شمار"
+                                        active.mode == TimerMode.POMODORO && uiState.timerDisplaySeconds == 0L -> "زمان هدف به پایان رسید! آماده ثبت"
+                                        active.isRunning -> "در حال ثبت زمان دقیق"
                                         else -> "متوقف‌شده"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (active.isActive && active.mode == TimerMode.POMODORO && uiState.timerDisplaySeconds == 0L) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                         }
@@ -504,8 +513,8 @@ fun FocusTimerScreen(
                             TimeStepperBox(
                                 label = "دقیقه",
                                 value = calcStartMinute,
-                                onDecrease = { calcStartMinute = (calcStartMinute + 45) % 60 },
-                                onIncrease = { calcStartMinute = (calcStartMinute + 15) % 60 },
+                                onDecrease = { calcStartMinute = (calcStartMinute + 55) % 60 },
+                                onIncrease = { calcStartMinute = (calcStartMinute + 5) % 60 },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -525,15 +534,19 @@ fun FocusTimerScreen(
                             TimeStepperBox(
                                 label = "دقیقه",
                                 value = calcEndMinute,
-                                onDecrease = { calcEndMinute = (calcEndMinute + 45) % 60 },
-                                onIncrease = { calcEndMinute = (calcEndMinute + 15) % 60 },
+                                onDecrease = { calcEndMinute = (calcEndMinute + 55) % 60 },
+                                onIncrease = { calcEndMinute = (calcEndMinute + 5) % 60 },
                                 modifier = Modifier.weight(1f),
                             )
                         }
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = if (isEqualRange) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
                         ) {
                             Row(
                                 modifier = Modifier
@@ -546,19 +559,34 @@ fun FocusTimerScreen(
                                     Text(
                                         text = "مدت زمان محاسبه‌شده:",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = if (isEqualRange) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
                                     )
                                     Text(
-                                        text = "${JalaliCalendar.formatTimeOfDay(startTotalMin)} تا ${JalaliCalendar.formatTimeOfDay(endTotalMin)}",
+                                        text = buildString {
+                                            append("${JalaliCalendar.formatTimeOfDay(startTotalMin)} تا ${JalaliCalendar.formatTimeOfDay(endTotalMin)}")
+                                            if (crossesMidnight) append(" (عبور از نیمه‌شب)")
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                        color = if (isEqualRange) {
+                                            MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        },
                                     )
                                 }
                                 Text(
-                                    text = JalaliCalendar.formatMinutesFa(calculatedMinutes),
+                                    text = if (isEqualRange) "نامعتبر" else JalaliCalendar.formatMinutesFa(calculatedMinutes),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = if (isEqualRange) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
                                 )
                             }
                         }
@@ -577,6 +605,7 @@ fun FocusTimerScreen(
                                 )
                                 calcTitle = ""
                             },
+                            enabled = calculatedMinutes > 0,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("save_calculated_range_button"),

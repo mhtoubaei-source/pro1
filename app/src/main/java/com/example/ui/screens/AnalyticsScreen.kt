@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,18 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,15 +42,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.StudyPlanEntity
 import com.example.ui.MainUiState
-import com.example.ui.components.CategoryBadge
 import com.example.ui.components.CategoryDonutChart
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GoalVarianceComparisonChart
+import com.example.ui.components.GoalVarianceOverviewCard
+import com.example.ui.components.GoalVariancePlanRowCard
 import com.example.ui.components.MonthlyJalaliHeatmapGrid
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StackedPeriodBarChart
 import com.example.ui.components.YearlyContributionHeatmap
-import com.example.ui.theme.PlanPalette
 import com.example.util.AnalyticsPeriod
 import com.example.util.JalaliCalendar
 import kotlin.math.abs
@@ -68,6 +65,8 @@ fun AnalyticsScreen(
     onShiftOffset: (Int) -> Unit,
     onResetOffset: () -> Unit,
     onOpenLogTime: () -> Unit,
+    onLogTimeForPlan: (StudyPlanEntity) -> Unit,
+    onStartTimerForPlan: (StudyPlanEntity) -> Unit,
     onDeleteLog: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,19 +79,20 @@ fun AnalyticsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                .widthIn(max = 760.dp)
+                .testTag("analytics_lazy_column"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "پایش و نقشه‌های دقیق پیشرفت",
+                        text = "پایش اختلاف اهداف و روند پیشرفت",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "تحلیل عملکرد روزانه، هفتگی، ماهانه و سالانه با محاسبه خودکار زمان و روندها",
+                        text = "تحلیل اختلاف هدف تا امروز، نرخ جبران، و مقایسه عملکرد روزانه تا سالانه",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -185,6 +185,35 @@ fun AnalyticsScreen(
                     }
                 }
 
+                // Goal Variance Overview (Planned vs Expected-to-date vs Actual & Catch-up)
+                item {
+                    GoalVarianceOverviewCard(analytics = analytics)
+                }
+
+                // Diverging Goal Variance Comparison Chart
+                if (analytics.planProgressList.isNotEmpty()) {
+                    item {
+                        GoalVarianceComparisonChart(planSummaries = analytics.planProgressList)
+                    }
+                }
+
+                // Per-Plan Goal Variance Monitor Cards
+                if (analytics.planProgressList.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "جدول پایش اختلاف تک‌تک اهداف",
+                            subtitle = "مرتب‌شده از بیشترین تاخیر تا بهترین عملکرد",
+                        )
+                    }
+                    items(analytics.planProgressList, key = { "prog_${it.plan.id}" }) { summary ->
+                        GoalVariancePlanRowCard(
+                            summary = summary,
+                            onStartTimerForPlan = onStartTimerForPlan,
+                            onLogTimeForPlan = onLogTimeForPlan,
+                        )
+                    }
+                }
+
                 // KPI Summary Grid (2x2)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -194,7 +223,11 @@ fun AnalyticsScreen(
                         ) {
                             MetricTile(
                                 title = "کل زمان فعالیت",
-                                value = JalaliCalendar.formatMinutesFa(analytics.totalMinutes),
+                                value = if (analytics.totalSeconds in 1L..59L) {
+                                    JalaliCalendar.formatDurationFa(analytics.totalSeconds)
+                                } else {
+                                    JalaliCalendar.formatMinutesFa(analytics.totalMinutes)
+                                },
                                 subtitle = analytics.deltaPercent?.let { delta ->
                                     if (delta >= 0) "+${JalaliCalendar.toPersianDigits(delta)}٪ نسبت به بازه قبل"
                                     else "${JalaliCalendar.toPersianDigits(abs(delta))}٪ کمتر از بازه قبل"
@@ -203,12 +236,12 @@ fun AnalyticsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             MetricTile(
-                                title = "نرخ تحقق برنامه",
+                                title = "نرخ تحقق کل بازه",
                                 value = "${JalaliCalendar.toPersianDigits((analytics.completionFraction * 100f).roundToInt())}٪",
                                 subtitle = if (analytics.varianceMinutes >= 0) {
                                     "+${JalaliCalendar.formatMinutesFa(analytics.varianceMinutes)} مازاد بر هدف"
                                 } else {
-                                    "${JalaliCalendar.formatMinutesFa(abs(analytics.varianceMinutes))} مانده تا هدف"
+                                    "${JalaliCalendar.formatMinutesFa(abs(analytics.varianceMinutes))} مانده تا هدف کل"
                                 },
                                 accentColor = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.weight(1f),
@@ -307,83 +340,6 @@ fun AnalyticsScreen(
                     }
                 }
 
-                // Per-Plan Progress Map for Selected Period
-                if (analytics.planProgressList.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            title = "کارنامه برنامه‌ها در این بازه",
-                            subtitle = "مقایسه زمان انجام‌شده با هدف محاسبه‌شده برای هر برنامه",
-                        )
-                    }
-                    items(analytics.planProgressList, key = { "prog_${it.plan.id}" }) { item ->
-                        val accent = PlanPalette[item.plan.colorIndex.coerceIn(0, PlanPalette.lastIndex)]
-                        val pct = (item.completionFraction * 100f).roundToInt()
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text(
-                                            text = item.plan.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        CategoryBadge(category = item.plan.categoryEnum)
-                                    }
-                                    Text(
-                                        text = "${JalaliCalendar.toPersianDigits(pct)}٪",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { item.completionFraction.coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                    color = accent,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "انجام‌شده: ${JalaliCalendar.formatMinutesFa(item.loggedMinutesInPeriod)} از ${JalaliCalendar.formatMinutesFa(item.targetMinutesInPeriod)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "${JalaliCalendar.toPersianDigits(item.sessionCount)} جلسه",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // Period Activity History
                 item {
                     SectionHeader(
@@ -399,7 +355,7 @@ fun AnalyticsScreen(
                         EmptyStateCard(
                             icon = Icons.Outlined.Assessment,
                             title = "در این بازه زمانی فعالیتی ثبت نشده",
-                            description = "برای مشاهده نقشه‌های حرارتی و نمودارهای دقیق پیشرفت، اولین جلسه مطالعه یا کار خود را ثبت کنید.",
+                            description = "برای مشاهده اختلاف اهداف و نمودارهای دقیق پیشرفت، اولین جلسه مطالعه یا کار خود را ثبت کنید.",
                             actionLabel = "ثبت زمان فعالیت",
                             onActionClick = onOpenLogTime,
                         )

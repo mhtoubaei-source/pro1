@@ -4,12 +4,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.EditCalendar
@@ -17,34 +26,43 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,12 +76,16 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.AddDailyTaskDialog
 import com.example.ui.components.AddEditPlanDialog
 import com.example.ui.components.DailyGoalDialog
+import com.example.ui.components.GlobalPrecisionTimerBar
 import com.example.ui.components.LogTimeCalculatorDialog
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.FocusTimerScreen
 import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.TodayDashboardScreen
+import com.example.ui.theme.NavyHeaderEnd
+import com.example.ui.theme.NavyHeaderStart
 import com.example.ui.theme.RahnegarTheme
+import com.example.util.JalaliCalendar
 
 private enum class AppDestination(
     val route: String,
@@ -90,7 +112,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RahnegarApp(
     viewModel: MainViewModel = viewModel(),
@@ -108,6 +129,7 @@ fun RahnegarApp(
     var showLogTimeDialog by remember { mutableStateOf(false) }
     var logTimeInitialPlanId by remember { mutableStateOf<Long?>(null) }
     var showGoalDialog by remember { mutableStateOf(false) }
+    var showSaveTimerDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage
@@ -133,18 +155,46 @@ fun RahnegarApp(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(NavyHeaderStart, NavyHeaderEnd),
+                            ),
                         )
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                )
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = stringResource(R.string.subtitle_app),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        val todayPd = JalaliCalendar.fromEpochDay(uiState.todayEpochDay)
+                        Text(
+                            text = todayPd.formatShort(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             },
             bottomBar = {
                 if (!useNavRail) {
@@ -220,94 +270,130 @@ fun RahnegarApp(
                     }
                 }
 
-                NavHost(
-                    navController = navController,
-                    startDestination = AppDestination.TODAY.route,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    composable(AppDestination.TODAY.route) {
-                        TodayDashboardScreen(
-                            uiState = uiState,
-                            onOpenLogTimeDialog = { planId ->
-                                logTimeInitialPlanId = planId
-                                showLogTimeDialog = true
-                            },
-                            onOpenAddTaskDialog = { showAddTaskDialog = true },
-                            onOpenGoalDialog = { showGoalDialog = true },
-                            onNavigateToPlans = { navigateTo(AppDestination.PLANS.route) },
-                            onNavigateToTimer = { navigateTo(AppDestination.TIMER.route) },
-                            onStartTimerForPlan = { plan ->
-                                viewModel.startTimer(
-                                    planId = plan.id,
-                                    title = plan.title,
-                                    category = plan.categoryEnum,
-                                    mode = TimerMode.STOPWATCH,
-                                    targetDurationMinutes = plan.preferredDurationMinutes,
-                                )
-                                navigateTo(AppDestination.TIMER.route)
-                            },
-                            onToggleTask = viewModel::toggleDailyTask,
-                            onDeleteTask = viewModel::deleteDailyTask,
-                            onDeleteLog = viewModel::deleteActivityLog,
-                            onPauseResumeTimer = viewModel::pauseOrResumeTimer,
-                            onFinishTimer = { viewModel.finishAndSaveTimer() },
-                        )
+                Column(modifier = Modifier.weight(1f)) {
+                    AnimatedVisibility(visible = currentRoute != AppDestination.TIMER.route) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GlobalPrecisionTimerBar(
+                                activeTimer = uiState.activeTimer,
+                                displaySeconds = uiState.timerDisplaySeconds,
+                                plans = uiState.plans,
+                                onStartTimer = viewModel::startTimer,
+                                onPauseResume = viewModel::pauseOrResumeTimer,
+                                onFinishClick = { showSaveTimerDialog = true },
+                                onDiscard = viewModel::discardTimer,
+                                onOpenTimerScreen = { navigateTo(AppDestination.TIMER.route) },
+                                modifier = Modifier.widthIn(max = 760.dp),
+                            )
+                        }
                     }
 
-                    composable(AppDestination.PLANS.route) {
-                        PlansScreen(
-                            uiState = uiState,
-                            onCategoryFilterChange = viewModel::setPlanCategoryFilter,
-                            onPeriodFilterChange = viewModel::setPlanPeriodFilter,
-                            onCreatePlan = {
-                                editingPlan = null
-                                showPlanDialog = true
-                            },
-                            onEditPlan = { plan ->
-                                editingPlan = plan
-                                showPlanDialog = true
-                            },
-                            onDeletePlan = viewModel::deletePlan,
-                            onStartTimerForPlan = { plan ->
-                                viewModel.startTimer(
-                                    planId = plan.id,
-                                    title = plan.title,
-                                    category = plan.categoryEnum,
-                                    mode = TimerMode.STOPWATCH,
-                                    targetDurationMinutes = plan.preferredDurationMinutes,
-                                )
-                                navigateTo(AppDestination.TIMER.route)
-                            },
-                            onLogTimeForPlan = { plan ->
-                                logTimeInitialPlanId = plan.id
-                                showLogTimeDialog = true
-                            },
-                        )
-                    }
+                    NavHost(
+                        navController = navController,
+                        startDestination = AppDestination.TODAY.route,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        composable(AppDestination.TODAY.route) {
+                            TodayDashboardScreen(
+                                uiState = uiState,
+                                onOpenLogTimeDialog = { planId ->
+                                    logTimeInitialPlanId = planId
+                                    showLogTimeDialog = true
+                                },
+                                onOpenAddTaskDialog = { showAddTaskDialog = true },
+                                onOpenGoalDialog = { showGoalDialog = true },
+                                onNavigateToPlans = { navigateTo(AppDestination.PLANS.route) },
+                                onNavigateToTimer = { navigateTo(AppDestination.TIMER.route) },
+                                onNavigateToAnalytics = { navigateTo(AppDestination.ANALYTICS.route) },
+                                onStartTimerForPlan = { plan ->
+                                    viewModel.startTimer(
+                                        planId = plan.id,
+                                        title = plan.title,
+                                        category = plan.categoryEnum,
+                                        mode = TimerMode.STOPWATCH,
+                                        targetDurationMinutes = plan.preferredDurationMinutes,
+                                    )
+                                    navigateTo(AppDestination.TIMER.route)
+                                },
+                                onToggleTask = viewModel::toggleDailyTask,
+                                onDeleteTask = viewModel::deleteDailyTask,
+                                onDeleteLog = viewModel::deleteActivityLog,
+                            )
+                        }
 
-                    composable(AppDestination.TIMER.route) {
-                        FocusTimerScreen(
-                            uiState = uiState,
-                            onStartTimer = viewModel::startTimer,
-                            onPauseResume = viewModel::pauseOrResumeTimer,
-                            onFinishAndSave = viewModel::finishAndSaveTimer,
-                            onDiscardTimer = viewModel::discardTimer,
-                            onLogCalculatedRange = viewModel::logManualActivity,
-                        )
-                    }
+                        composable(AppDestination.PLANS.route) {
+                            PlansScreen(
+                                uiState = uiState,
+                                onCategoryFilterChange = viewModel::setPlanCategoryFilter,
+                                onPeriodFilterChange = viewModel::setPlanPeriodFilter,
+                                onCreatePlan = {
+                                    editingPlan = null
+                                    showPlanDialog = true
+                                },
+                                onEditPlan = { plan ->
+                                    editingPlan = plan
+                                    showPlanDialog = true
+                                },
+                                onDeletePlan = viewModel::deletePlan,
+                                onStartTimerForPlan = { plan ->
+                                    viewModel.startTimer(
+                                        planId = plan.id,
+                                        title = plan.title,
+                                        category = plan.categoryEnum,
+                                        mode = TimerMode.STOPWATCH,
+                                        targetDurationMinutes = plan.preferredDurationMinutes,
+                                    )
+                                    navigateTo(AppDestination.TIMER.route)
+                                },
+                                onLogTimeForPlan = { plan ->
+                                    logTimeInitialPlanId = plan.id
+                                    showLogTimeDialog = true
+                                },
+                            )
+                        }
 
-                    composable(AppDestination.ANALYTICS.route) {
-                        AnalyticsScreen(
-                            uiState = uiState,
-                            onSelectPeriod = viewModel::selectAnalyticsPeriod,
-                            onShiftOffset = viewModel::shiftPeriodOffset,
-                            onResetOffset = viewModel::resetPeriodOffset,
-                            onOpenLogTime = {
-                                logTimeInitialPlanId = null
-                                showLogTimeDialog = true
-                            },
-                            onDeleteLog = viewModel::deleteActivityLog,
-                        )
+                        composable(AppDestination.TIMER.route) {
+                            FocusTimerScreen(
+                                uiState = uiState,
+                                onStartTimer = viewModel::startTimer,
+                                onPauseResume = viewModel::pauseOrResumeTimer,
+                                onFinishAndSave = viewModel::finishAndSaveTimer,
+                                onDiscardTimer = viewModel::discardTimer,
+                                onLogCalculatedRange = viewModel::logManualActivity,
+                            )
+                        }
+
+                        composable(AppDestination.ANALYTICS.route) {
+                            AnalyticsScreen(
+                                uiState = uiState,
+                                onSelectPeriod = viewModel::selectAnalyticsPeriod,
+                                onShiftOffset = viewModel::shiftPeriodOffset,
+                                onResetOffset = viewModel::resetPeriodOffset,
+                                onOpenLogTime = {
+                                    logTimeInitialPlanId = null
+                                    showLogTimeDialog = true
+                                },
+                                onLogTimeForPlan = { plan ->
+                                    logTimeInitialPlanId = plan.id
+                                    showLogTimeDialog = true
+                                },
+                                onStartTimerForPlan = { plan ->
+                                    viewModel.startTimer(
+                                        planId = plan.id,
+                                        title = plan.title,
+                                        category = plan.categoryEnum,
+                                        mode = TimerMode.STOPWATCH,
+                                        targetDurationMinutes = plan.preferredDurationMinutes,
+                                    )
+                                    navigateTo(AppDestination.TIMER.route)
+                                },
+                                onDeleteLog = viewModel::deleteActivityLog,
+                            )
+                        }
                     }
                 }
             }
@@ -384,6 +470,60 @@ fun RahnegarApp(
             onConfirm = { newMinutes ->
                 viewModel.updateDailyGoal(newMinutes)
                 showGoalDialog = false
+            },
+        )
+    }
+
+    if (showSaveTimerDialog && uiState.activeTimer.isActive) {
+        var focusScore by remember { mutableIntStateOf(4) }
+        var notes by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveTimerDialog = false },
+            title = { Text("ذخیره جلسه تایمر دقیق") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "مدت ثبت‌شده: ${JalaliCalendar.formatDurationFa(uiState.activeTimer.currentElapsedSeconds())}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text("میزان تمرکز:", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        (1..5).forEach { score ->
+                            IconButton(onClick = { focusScore = score }) {
+                                Icon(
+                                    imageVector = if (score <= focusScore) Icons.Rounded.Star else Icons.Outlined.Star,
+                                    contentDescription = "امتیاز $score",
+                                    tint = if (score <= focusScore) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("یادداشت پیشرفت (اختیاری)") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSaveTimerDialog = false
+                        viewModel.finishAndSaveTimer(focusScore, notes)
+                    },
+                ) {
+                    Text("ثبت نهایی")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveTimerDialog = false }) { Text("ادامه تایمر") }
             },
         )
     }

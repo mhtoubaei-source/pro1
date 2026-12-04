@@ -13,6 +13,14 @@ enum class AnalyticsPeriod(val titleFa: String) {
     YEARLY("سالانه"),
 }
 
+enum class VarianceStatus(val titleFa: String) {
+    COMPLETED("تکمیل هدف"),
+    AHEAD("پیشرو از برنامه"),
+    ON_TRACK("مطابق برنامه"),
+    SLIGHT_DELAY("نیاز به جبران"),
+    CRITICAL_GAP("اختلاف بحرانی"),
+}
+
 data class CategoryBreakdown(
     val category: PlanCategory,
     val totalMinutes: Int,
@@ -51,11 +59,17 @@ data class PlanProgressSummary(
     val plan: StudyPlanEntity,
     val loggedMinutesInPeriod: Int,
     val targetMinutesInPeriod: Int,
+    val expectedMinutesToDate: Int,
     val allTimeMinutes: Int,
     val sessionCount: Int,
     val completionFraction: Float,
     val remainingMinutes: Int,
+    val totalVarianceMinutes: Int, // logged - target
+    val paceVarianceMinutes: Int,  // logged - expectedToDate
+    val paceVariancePercent: Int,
     val dailyPaceMinutes: Int,
+    val requiredDailyCatchUpMinutes: Int,
+    val varianceStatus: VarianceStatus,
 )
 
 data class PeriodAnalytics(
@@ -66,11 +80,18 @@ data class PeriodAnalytics(
     val startEpochDay: Long,
     val endEpochDay: Long,
     val daysCount: Int,
+    val elapsedDaysInRange: Int,
+    val remainingDaysInRange: Int,
     val totalSeconds: Long,
     val totalMinutes: Int,
     val targetMinutes: Int,
+    val expectedMinutesToDate: Int,
     val completionFraction: Float,
     val varianceMinutes: Int, // positive = surplus, negative = remaining
+    val paceVarianceMinutes: Int, // positive = ahead of schedule, negative = behind schedule
+    val paceVariancePercent: Int,
+    val overallVarianceStatus: VarianceStatus,
+    val requiredDailyCatchUpMinutes: Int,
     val previousPeriodMinutes: Int,
     val deltaPercent: Int?, // null if previous period had 0
     val sessionCount: Int,
@@ -132,9 +153,32 @@ object TimeAnalyticsCalculator {
         val activeDays = periodLogs.map { it.epochDay }.distinct().size
         val elapsedDaysInRange = when {
             offset < 0 -> range.daysCount
-            offset > 0 -> 1
+            offset > 0 -> 0
             else -> (todayEpochDay - range.startDay + 1L).toInt().coerceIn(1, range.daysCount)
         }
+        val remainingDaysInRange = (range.daysCount - elapsedDaysInRange).coerceAtLeast(0)
+        val expectedMinutesToDate = if (range.daysCount > 0) {
+            ((targetMinutes.toDouble() * elapsedDaysInRange.toDouble()) / range.daysCount.toDouble())
+                .roundToInt()
+                .coerceIn(0, targetMinutes)
+        } else 0
+        val paceVarianceMinutes = totalMinutes - expectedMinutesToDate
+        val paceVariancePercent = if (expectedMinutesToDate > 0) {
+            (((totalMinutes - expectedMinutesToDate).toDouble() / expectedMinutesToDate.toDouble()) * 100.0).roundToInt()
+        } else 0
+        val overallVarianceStatus = resolveVarianceStatus(
+            loggedMinutes = totalMinutes,
+            targetMinutes = targetMinutes,
+            expectedMinutes = expectedMinutesToDate,
+        )
+        val remainingTargetTotal = (targetMinutes - totalMinutes).coerceAtLeast(0)
+        val requiredDailyCatchUpMinutes = if (remainingTargetTotal == 0) {
+            0
+        } else {
+            val divisor = (remainingDaysInRange + if (offset == 0) 1 else 0).coerceAtLeast(1)
+            kotlin.math.ceil(remainingTargetTotal.toDouble() / divisor.toDouble()).toInt()
+        }
+
         val avgDailyMinutes = totalMinutes / elapsedDaysInRange.coerceAtLeast(1)
         val avgSessionMinutes = if (periodLogs.isNotEmpty()) totalMinutes / periodLogs.size else 0
         val avgFocusScore = if (periodLogs.isNotEmpty()) {
@@ -176,6 +220,22 @@ object TimeAnalyticsCalculator {
             val loggedInPeriod = (planPeriodLogs.sumOf { it.durationSeconds } / 60L).toInt()
             val allTimeMins = (planAllLogs.sumOf { it.durationSeconds } / 60L).toInt()
             val planTargetInPeriod = computePlanTargetForPeriod(plan, period, range.daysCount)
+            val planExpectedToDate = if (range.daysCount > 0) {
+                ((planTargetInPeriod.toDouble() * elapsedDaysInRange.toDouble()) / range.daysCount.toDouble())
+                    .roundToInt()
+                    .coerceIn(0, planTargetInPeriod)
+            } else 0
+            val planPaceVariance = loggedInPeriod - planExpectedToDate
+            val planPaceVariancePercent = if (planExpectedToDate > 0) {
+                (((loggedInPeriod - planExpectedToDate).toDouble() / planExpectedToDate.toDouble()) * 100.0).roundToInt()
+            } else 0
+            val planRemaining = (planTargetInPeriod - loggedInPeriod).coerceAtLeast(0)
+            val planCatchUpDivisor = (remainingDaysInRange + if (offset == 0) 1 else 0).coerceAtLeast(1)
+            val planCatchUp = if (planRemaining == 0) {
+                0
+            } else {
+                kotlin.math.ceil(planRemaining.toDouble() / planCatchUpDivisor.toDouble()).toInt()
+            }
             val fraction = if (planTargetInPeriod > 0) {
                 (loggedInPeriod.toFloat() / planTargetInPeriod.toFloat()).coerceIn(0f, 1.5f)
             } else 0f
@@ -183,13 +243,23 @@ object TimeAnalyticsCalculator {
                 plan = plan,
                 loggedMinutesInPeriod = loggedInPeriod,
                 targetMinutesInPeriod = planTargetInPeriod,
+                expectedMinutesToDate = planExpectedToDate,
                 allTimeMinutes = allTimeMins,
                 sessionCount = planPeriodLogs.size,
                 completionFraction = fraction,
-                remainingMinutes = (planTargetInPeriod - loggedInPeriod).coerceAtLeast(0),
+                remainingMinutes = planRemaining,
+                totalVarianceMinutes = loggedInPeriod - planTargetInPeriod,
+                paceVarianceMinutes = planPaceVariance,
+                paceVariancePercent = planPaceVariancePercent,
                 dailyPaceMinutes = loggedInPeriod / elapsedDaysInRange.coerceAtLeast(1),
+                requiredDailyCatchUpMinutes = planCatchUp,
+                varianceStatus = resolveVarianceStatus(
+                    loggedMinutes = loggedInPeriod,
+                    targetMinutes = planTargetInPeriod,
+                    expectedMinutes = planExpectedToDate,
+                ),
             )
-        }
+        }.sortedBy { it.paceVarianceMinutes } // Most behind / critical gaps appear first
 
         return PeriodAnalytics(
             period = period,
@@ -199,11 +269,18 @@ object TimeAnalyticsCalculator {
             startEpochDay = range.startDay,
             endEpochDay = range.endDay,
             daysCount = range.daysCount,
+            elapsedDaysInRange = elapsedDaysInRange,
+            remainingDaysInRange = remainingDaysInRange,
             totalSeconds = totalSeconds,
             totalMinutes = totalMinutes,
             targetMinutes = targetMinutes,
+            expectedMinutesToDate = expectedMinutesToDate,
             completionFraction = completionFraction,
             varianceMinutes = varianceMinutes,
+            paceVarianceMinutes = paceVarianceMinutes,
+            paceVariancePercent = paceVariancePercent,
+            overallVarianceStatus = overallVarianceStatus,
+            requiredDailyCatchUpMinutes = requiredDailyCatchUpMinutes,
             previousPeriodMinutes = prevMinutes,
             deltaPercent = deltaPercent,
             sessionCount = periodLogs.size,
@@ -224,6 +301,24 @@ object TimeAnalyticsCalculator {
             yearlyDayCells = yearlyDays,
             planProgressList = planProgressList,
         )
+    }
+
+    private fun resolveVarianceStatus(
+        loggedMinutes: Int,
+        targetMinutes: Int,
+        expectedMinutes: Int,
+    ): VarianceStatus {
+        if (targetMinutes > 0 && loggedMinutes >= targetMinutes) return VarianceStatus.COMPLETED
+        if (expectedMinutes <= 0) {
+            return if (loggedMinutes > 0) VarianceStatus.AHEAD else VarianceStatus.ON_TRACK
+        }
+        val ratio = loggedMinutes.toFloat() / expectedMinutes.toFloat()
+        return when {
+            ratio > 1.05f -> VarianceStatus.AHEAD
+            ratio >= 0.85f -> VarianceStatus.ON_TRACK
+            ratio >= 0.60f -> VarianceStatus.SLIGHT_DELAY
+            else -> VarianceStatus.CRITICAL_GAP
+        }
     }
 
     private data class PeriodRange(
@@ -510,7 +605,7 @@ object TimeAnalyticsCalculator {
     }
 
     private fun computeStreaks(logs: List<ActivityLogEntity>, todayEpochDay: Long): Pair<Int, Int> {
-        val activeDays = logs.filter { it.durationSeconds >= 60L }
+        val activeDays = logs.filter { it.durationSeconds > 0L }
             .map { it.epochDay }
             .distinct()
             .sorted()

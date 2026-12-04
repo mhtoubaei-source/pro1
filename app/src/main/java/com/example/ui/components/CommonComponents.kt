@@ -410,10 +410,17 @@ fun AddEditPlanDialog(
                     )
                 }
 
-                Text(
-                    text = "روزهای برنامه‌ریزی هفته",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+                Column {
+                    Text(
+                        text = "روزهای برنامه‌ریزی هفته",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = "خالی = برنامه منعطف برای همه روزها",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -695,8 +702,8 @@ fun AddDailyTaskDialog(
                         TimeStepperBox(
                             label = "دقیقه",
                             value = startMinute,
-                            onDecrease = { startMinute = (startMinute + 45) % 60 },
-                            onIncrease = { startMinute = (startMinute + 15) % 60 },
+                            onDecrease = { startMinute = (startMinute + 55) % 60 },
+                            onIncrease = { startMinute = (startMinute + 5) % 60 },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -786,9 +793,9 @@ fun LogTimeCalculatorDialog(
     ) -> Unit,
 ) {
     val initialPlan = plans.firstOrNull { it.id == initialPlanId }
-    var selectedPlanId by remember { mutableStateOf(initialPlan?.id) }
-    var title by remember { mutableStateOf(initialPlan?.title ?: "") }
-    var category by remember { mutableStateOf(initialPlan?.categoryEnum ?: PlanCategory.ACADEMIC) }
+    var selectedPlanId by remember(initialPlanId) { mutableStateOf(initialPlan?.id) }
+    var title by remember(initialPlanId) { mutableStateOf(initialPlan?.title ?: "") }
+    var category by remember(initialPlanId) { mutableStateOf(initialPlan?.categoryEnum ?: PlanCategory.ACADEMIC) }
     var dayOffset by remember { mutableIntStateOf(0) } // 0 = today, -1 = yesterday, -2 = 2 days ago
     var useRangeCalculator by remember { mutableStateOf(true) }
 
@@ -802,11 +809,13 @@ fun LogTimeCalculatorDialog(
 
     val startTotal = startHour * 60 + startMinute
     val endTotal = endHour * 60 + endMinute
-    val computedRangeMinutes = if (endTotal > startTotal) {
-        endTotal - startTotal
-    } else {
-        (24 * 60 - startTotal) + endTotal
-    }.coerceIn(1, 1440)
+    val isInvalidEqualRange = useRangeCalculator && (endTotal == startTotal)
+    val crossesMidnight = useRangeCalculator && (endTotal < startTotal)
+    val computedRangeMinutes = when {
+        endTotal > startTotal -> endTotal - startTotal
+        endTotal < startTotal -> (24 * 60 - startTotal) + endTotal
+        else -> 0
+    }.coerceIn(0, 1440)
 
     val finalDuration = if (useRangeCalculator) computedRangeMinutes else directDurationMinutes
 
@@ -929,8 +938,8 @@ fun LogTimeCalculatorDialog(
                         TimeStepperBox(
                             label = "دقیقه",
                             value = startMinute,
-                            onDecrease = { startMinute = (startMinute + 45) % 60 },
-                            onIncrease = { startMinute = (startMinute + 15) % 60 },
+                            onDecrease = { startMinute = (startMinute + 55) % 60 },
+                            onIncrease = { startMinute = (startMinute + 5) % 60 },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -950,8 +959,8 @@ fun LogTimeCalculatorDialog(
                         TimeStepperBox(
                             label = "دقیقه",
                             value = endMinute,
-                            onDecrease = { endMinute = (endMinute + 45) % 60 },
-                            onIncrease = { endMinute = (endMinute + 15) % 60 },
+                            onDecrease = { endMinute = (endMinute + 55) % 60 },
+                            onIncrease = { endMinute = (endMinute + 5) % 60 },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -980,26 +989,54 @@ fun LogTimeCalculatorDialog(
                 // Calculated duration highlight card
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = if (isInvalidEqualRange) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = "مقدار زمان محاسبه‌شده:",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            text = JalaliCalendar.formatMinutesFa(finalDuration),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "مقدار زمان محاسبه‌شده:",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isInvalidEqualRange) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                            )
+                            Text(
+                                text = if (isInvalidEqualRange) {
+                                    "ساعت پایان را تغییر دهید"
+                                } else {
+                                    JalaliCalendar.formatMinutesFa(finalDuration)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isInvalidEqualRange) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                        if (crossesMidnight) {
+                            Text(
+                                text = "محاسبه با عبور از نیمه‌شب",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            )
+                        }
                     }
                 }
 
@@ -1047,6 +1084,7 @@ fun LogTimeCalculatorDialog(
                         notes,
                     )
                 },
+                enabled = finalDuration > 0,
                 modifier = Modifier.testTag("confirm_log_time_button"),
             ) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))

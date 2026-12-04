@@ -3,8 +3,8 @@
     <string name="nav_today">امروز</string>
     <string name="nav_plans">برنامه‌ها</string>
     <string name="nav_timer">زمان‌سنج</string>
-    <string name="nav_analytics">پایش و نقشه</string>
-    <string name="subtitle_app">برنامه‌ریزی و پایش تحصیلی و کاری</string>
+    <string name="subtitle_app">سامانه برنامه‌ریزی، تایمر دقیق و پایش اختلاف اهداف</string>
+    <string name="nav_analytics">پایش اختلاف</string>
     <string name="action_add_plan">برنامه جدید</string>
     <string name="action_log_time">ثبت زمان فعالیت</string>
     <string name="action_add_task">کار روزانه جدید</string>

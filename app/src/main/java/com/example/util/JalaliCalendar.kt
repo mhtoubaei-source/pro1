@@ -109,6 +109,24 @@ object JalaliCalendar {
         return toPersianDigits(raw)
     }
 
+    fun formatPrecisionClock(totalSeconds: Long): String {
+        val safe = totalSeconds.coerceAtLeast(0L)
+        val h = safe / 3600L
+        val m = (safe % 3600L) / 60L
+        val s = safe % 60L
+        return toPersianDigits(String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, s))
+    }
+
+    fun formatSignedMinutesFa(varianceMinutes: Int): String {
+        val absMinutes = kotlin.math.abs(varianceMinutes)
+        val base = formatMinutesFa(absMinutes)
+        return when {
+            varianceMinutes > 0 -> "+$base"
+            varianceMinutes < 0 -> "−$base"
+            else -> "۰ دقیقه"
+        }
+    }
+
     fun formatTimeOfDay(minuteOfDay: Int): String {
         val clamped = minuteOfDay.coerceIn(0, 1439)
         val h = clamped / 60

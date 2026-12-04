@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -26,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.AddTask
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditCalendar
@@ -34,11 +34,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -70,15 +66,17 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.ActivityLogEntity
 import com.example.data.local.DailyTaskEntity
-import com.example.data.local.PlanCategory
 import com.example.data.local.StudyPlanEntity
 import com.example.ui.MainUiState
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.VarianceStatusBadge
 import com.example.ui.components.accentColor
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.CrimsonCoral
+import com.example.ui.theme.EmeraldAccent
 import com.example.util.JalaliCalendar
+import com.example.util.VarianceStatus
 import kotlin.math.roundToInt
 
 @Composable
@@ -89,12 +87,11 @@ fun TodayDashboardScreen(
     onOpenGoalDialog: () -> Unit,
     onNavigateToPlans: () -> Unit,
     onNavigateToTimer: () -> Unit,
+    onNavigateToAnalytics: () -> Unit,
     onStartTimerForPlan: (StudyPlanEntity) -> Unit,
     onToggleTask: (DailyTaskEntity) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onDeleteLog: (Long) -> Unit,
-    onPauseResumeTimer: () -> Unit,
-    onFinishTimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val todayPd = JalaliCalendar.fromEpochDay(uiState.todayEpochDay)
@@ -252,12 +249,16 @@ fun TodayDashboardScreen(
                                 )
                             }
 
+                            val todaySeconds = todayAnalytics?.totalSeconds ?: 0L
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = "زمان ثبت‌شده: ${JalaliCalendar.formatMinutesFa(todayMinutes)}",
+                                    text = "زمان ثبت‌شده: ${
+                                        if (todaySeconds in 1L..59L) JalaliCalendar.formatDurationFa(todaySeconds)
+                                        else JalaliCalendar.formatMinutesFa(todayMinutes)
+                                    }",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -275,16 +276,25 @@ fun TodayDashboardScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                val remaining = (goalMinutes - todayMinutes).coerceAtLeast(0)
-                                Text(
-                                    text = if (remaining > 0) {
-                                        "${JalaliCalendar.formatMinutesFa(remaining)} مانده تا تکمیل هدف امروز"
-                                    } else {
-                                        "هدف امروز با موفقیت تکمیل شد!"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                val variance = todayMinutes - goalMinutes
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = if (variance >= 0) {
+                                            "اختلاف هدف امروز: ${JalaliCalendar.formatSignedMinutesFa(variance)}"
+                                        } else {
+                                            "اختلاف تا هدف: ${JalaliCalendar.formatSignedMinutesFa(variance)}"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (variance >= 0) EmeraldAccent else CrimsonCoral,
+                                    )
+                                    todayAnalytics?.overallVarianceStatus?.let { status ->
+                                        VarianceStatusBadge(status = status)
+                                    }
+                                }
                             }
                         }
 
@@ -293,7 +303,7 @@ fun TodayDashboardScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(
                                 onClick = { onOpenLogTimeDialog(null) },
@@ -306,82 +316,14 @@ fun TodayDashboardScreen(
                                 Text("ثبت زمان", maxLines = 1)
                             }
                             FilledTonalButton(
-                                onClick = onNavigateToTimer,
+                                onClick = onNavigateToAnalytics,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("today_open_timer_button"),
+                                    .testTag("today_open_variance_button"),
                             ) {
-                                Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Assessment, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("زمان‌سنج زنده", maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Active Timer Mini-Banner
-            item {
-                AnimatedVisibility(visible = uiState.activeTimer.isActive) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onNavigateToTimer),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (uiState.activeTimer.isRunning) "در حال زمان‌سنجی..." else "متوقف شده",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = uiState.activeTimer.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = JalaliCalendar.formatClockTimer(uiState.timerDisplaySeconds),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                IconButton(
-                                    onClick = onPauseResumeTimer,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.activeTimer.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "توقف یا ادامه زمان‌سنج",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onFinishTimer,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = "پایان و ثبت فعالیت",
-                                        tint = Color.White,
-                                    )
-                                }
+                                Text("پایش اختلاف", maxLines = 1)
                             }
                         }
                     }

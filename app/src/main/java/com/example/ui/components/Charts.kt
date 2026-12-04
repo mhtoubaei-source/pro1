@@ -276,89 +276,81 @@ fun StackedPeriodBarChart(
                 Modifier.fillMaxWidth()
             }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Target line overlay when non-scrollable
-                if (!scrollable && targetPerBucketMinutes > 0) {
-                    Canvas(
+            Row(
+                modifier = rowModifier,
+                horizontalArrangement = if (scrollable) Arrangement.spacedBy(10.dp) else Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                buckets.forEachIndexed { idx, bucket ->
+                    val isSelected = idx == selectedIndex
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp),
+                            .then(if (scrollable) Modifier.width(44.dp) else Modifier.weight(1f))
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { selectedIndex = if (isSelected) -1 else idx }
+                            .padding(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val ratio = (targetPerBucketMinutes.toFloat() / maxBucketTotal.toFloat()).coerceIn(0f, 1f)
-                        val y = size.height * (1f - ratio)
-                        drawLine(
-                            color = targetLineColor,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                        Text(
+                            text = if (bucket.totalMinutes > 0) JalaliCalendar.formatShortHoursFa(bucket.totalMinutes) else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
-                    }
-                }
-
-                Row(
-                    modifier = rowModifier,
-                    horizontalArrangement = if (scrollable) Arrangement.spacedBy(10.dp) else Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    buckets.forEachIndexed { idx, bucket ->
-                        val isSelected = idx == selectedIndex
-                        Column(
+                        Canvas(
                             modifier = Modifier
-                                .then(if (scrollable) Modifier.width(44.dp) else Modifier.weight(1f))
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedIndex = if (isSelected) -1 else idx }
-                                .padding(horizontal = 2.dp, vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .fillMaxWidth()
+                                .height(136.dp),
                         ) {
-                            Text(
-                                text = if (bucket.totalMinutes > 0) JalaliCalendar.formatShortHoursFa(bucket.totalMinutes) else "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                            val barWidth = 22.dp.toPx().coerceAtMost(size.width)
+                            val barLeft = (size.width - barWidth) / 2f
+                            // Track
+                            drawRoundRect(
+                                color = gridColor.copy(alpha = 0.35f),
+                                topLeft = Offset(barLeft, 0f),
+                                size = Size(barWidth, size.height),
+                                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
                             )
-                            Canvas(
-                                modifier = Modifier
-                                    .width(22.dp)
-                                    .height(136.dp),
-                            ) {
-                                // Track
-                                drawRoundRect(
-                                    color = gridColor.copy(alpha = 0.35f),
-                                    topLeft = Offset.Zero,
-                                    size = size,
-                                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                                )
-                                var currentBottom = size.height
-                                val segments = listOf(
-                                    bucket.academicMinutes to academicColor,
-                                    bucket.workMinutes to workColor,
-                                    bucket.personalMinutes to personalColor,
-                                )
-                                segments.forEach { (mins, color) ->
-                                    if (mins > 0) {
-                                        val segH = (mins.toFloat() / maxBucketTotal.toFloat()) * size.height
-                                        val top = (currentBottom - segH).coerceAtLeast(0f)
-                                        drawRoundRect(
-                                            color = if (isSelected) color else color.copy(alpha = 0.9f),
-                                            topLeft = Offset(0f, top),
-                                            size = Size(size.width, currentBottom - top),
-                                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                                        )
-                                        currentBottom = top
-                                    }
+                            var currentBottom = size.height
+                            val segments = listOf(
+                                bucket.academicMinutes to academicColor,
+                                bucket.workMinutes to workColor,
+                                bucket.personalMinutes to personalColor,
+                            )
+                            segments.forEach { (mins, color) ->
+                                if (mins > 0) {
+                                    val segH = (mins.toFloat() / maxBucketTotal.toFloat()) * size.height
+                                    val top = (currentBottom - segH).coerceAtLeast(0f)
+                                    drawRoundRect(
+                                        color = if (isSelected) color else color.copy(alpha = 0.9f),
+                                        topLeft = Offset(barLeft, top),
+                                        size = Size(barWidth, currentBottom - top),
+                                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                    )
+                                    currentBottom = top
                                 }
                             }
-                            Text(
-                                text = bucket.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (targetPerBucketMinutes > 0) {
+                                val ratio = (targetPerBucketMinutes.toFloat() / maxBucketTotal.toFloat()).coerceIn(0f, 1f)
+                                val targetY = size.height * (1f - ratio)
+                                drawLine(
+                                    color = targetLineColor,
+                                    start = Offset(0f, targetY),
+                                    end = Offset(size.width, targetY),
+                                    strokeWidth = 1.8.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                                )
+                            }
                         }
+                        Text(
+                            text = bucket.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

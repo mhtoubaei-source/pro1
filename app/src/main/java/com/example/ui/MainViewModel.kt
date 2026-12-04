@@ -19,24 +19,43 @@ import com.example.util.AnalyticsPeriod
 import com.example.util.JalaliCalendar
 import com.example.util.PeriodAnalytics
 import com.example.util.TimeAnalyticsCalculator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 data class MainUiState(
     val todayEpochDay: Long = JalaliCalendar.todayEpochDay(),
     val plans: List<StudyPlanEntity> = emptyList(),
     val todayTasks: List<DailyTaskEntity> = emptyList(),
     val allLogs: List<ActivityLogEntity> = emptyList(),
-    val todayAnalytics: PeriodAnalytics? = null,
+    val todayAnalytics: PeriodAnalytics? = TimeAnalyticsCalculator.calculate(
+        period = AnalyticsPeriod.DAILY,
+        offset = 0,
+        todayEpochDay = JalaliCalendar.todayEpochDay(),
+        plans = emptyList(),
+        logs = emptyList(),
+        dailyGoalMinutes = 240,
+    ),
     val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.WEEKLY,
     val periodOffset: Int = 0,
-    val selectedAnalytics: PeriodAnalytics? = null,
+    val selectedAnalytics: PeriodAnalytics? = TimeAnalyticsCalculator.calculate(
+        period = AnalyticsPeriod.WEEKLY,
+        offset = 0,
+        todayEpochDay = JalaliCalendar.todayEpochDay(),
+        plans = emptyList(),
+        logs = emptyList(),
+        dailyGoalMinutes = 240,
+    ),
     val dailyGoalMinutes: Int = 240,
     val activeTimer: ActiveTimerSnapshot = ActiveTimerSnapshot(),
     val timerDisplaySeconds: Long = 0L,
@@ -44,6 +63,7 @@ data class MainUiState(
     val selectedPlanPeriodFilter: PlanPeriodType? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel @JvmOverloads constructor(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -64,21 +84,36 @@ class MainViewModel @JvmOverloads constructor(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage
 
-    private val tickerFlow = flow {
+    // Emits current epochDay only when calendar day changes (checked every 60s)
+    private val todayEpochDayFlow = flow {
         while (true) {
-            emit(System.currentTimeMillis())
-            delay(1000L)
+            emit(JalaliCalendar.todayEpochDay())
+            delay(60_000L)
         }
-    }
+    }.distinctUntilChanged()
+
+    // Emits current timestamp every 1s ONLY while timer is actively running
+    private val timerTickMillisFlow = repository.activeTimer
+        .flatMapLatest { timer ->
+            if (timer.isActive && timer.isRunning) {
+                flow {
+                    while (true) {
+                        emit(System.currentTimeMillis())
+                        delay(1000L)
+                    }
+                }
+            } else {
+                flowOf(System.currentTimeMillis())
+            }
+        }
 
     private val baseDataFlow = combine(
         repository.activePlans,
         repository.allTasks,
         repository.allLogs,
         repository.dailyGoalMinutes,
-        repository.activeTimer,
-    ) { plans, tasks, logs, goalMinutes, timer ->
-        DataBundle(plans, tasks, logs, goalMinutes, timer)
+    ) { plans, tasks, logs, goalMinutes ->
+        DataBundle(plans, tasks, logs, goalMinutes)
     }
 
     private val filterFlow = combine(
@@ -90,12 +125,11 @@ class MainViewModel @JvmOverloads constructor(
         FilterBundle(period, offset, catFilter, periodFilter)
     }
 
-    val uiState: StateFlow<MainUiState> = combine(
+    private val analyticsStateFlow = combine(
         baseDataFlow,
         filterFlow,
-        tickerFlow,
-    ) { data, filters, nowMillis ->
-        val today = JalaliCalendar.epochDayFromMillis(nowMillis)
+        todayEpochDayFlow,
+    ) { data, filters, today ->
         val todayTasks = data.tasks.filter { it.scheduledEpochDay == today }
         val todayAnalytics = TimeAnalyticsCalculator.calculate(
             period = AnalyticsPeriod.DAILY,
@@ -113,27 +147,42 @@ class MainViewModel @JvmOverloads constructor(
             logs = data.logs,
             dailyGoalMinutes = data.goalMinutes,
         )
-        val elapsed = data.timer.currentElapsedSeconds(nowMillis)
-        val displaySeconds = if (data.timer.isActive && data.timer.mode == TimerMode.POMODORO) {
-            (data.timer.targetDurationSeconds - elapsed).coerceAtLeast(0L)
+        AnalyticsBundle(
+            todayEpochDay = today,
+            data = data,
+            filters = filters,
+            todayTasks = todayTasks,
+            todayAnalytics = todayAnalytics,
+            selectedAnalytics = selectedAnalytics,
+        )
+    }
+
+    val uiState: StateFlow<MainUiState> = combine(
+        analyticsStateFlow,
+        repository.activeTimer,
+        timerTickMillisFlow,
+    ) { bundle, timer, nowMillis ->
+        val elapsed = timer.currentElapsedSeconds(nowMillis)
+        val displaySeconds = if (timer.isActive && timer.mode == TimerMode.POMODORO) {
+            (timer.targetDurationSeconds - elapsed).coerceAtLeast(0L)
         } else {
             elapsed
         }
 
         MainUiState(
-            todayEpochDay = today,
-            plans = data.plans,
-            todayTasks = todayTasks,
-            allLogs = data.logs,
-            todayAnalytics = todayAnalytics,
-            selectedPeriod = filters.period,
-            periodOffset = filters.offset,
-            selectedAnalytics = selectedAnalytics,
-            dailyGoalMinutes = data.goalMinutes,
-            activeTimer = data.timer,
+            todayEpochDay = bundle.todayEpochDay,
+            plans = bundle.data.plans,
+            todayTasks = bundle.todayTasks,
+            allLogs = bundle.data.logs,
+            todayAnalytics = bundle.todayAnalytics,
+            selectedPeriod = bundle.filters.period,
+            periodOffset = bundle.filters.offset,
+            selectedAnalytics = bundle.selectedAnalytics,
+            dailyGoalMinutes = bundle.data.goalMinutes,
+            activeTimer = timer,
             timerDisplaySeconds = displaySeconds,
-            selectedPlanCategoryFilter = filters.categoryFilter,
-            selectedPlanPeriodFilter = filters.periodFilter,
+            selectedPlanCategoryFilter = bundle.filters.categoryFilter,
+            selectedPlanPeriodFilter = bundle.filters.periodFilter,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -188,6 +237,10 @@ class MainViewModel @JvmOverloads constructor(
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        val existingPlan = if (existingId != null && existingId > 0L) {
+            uiState.value.plans.firstOrNull { it.id == existingId }
+        } else null
+
         viewModelScope.launch {
             val entity = StudyPlanEntity(
                 id = existingId ?: 0L,
@@ -201,6 +254,8 @@ class MainViewModel @JvmOverloads constructor(
                 preferredDurationMinutes = preferredDurationMinutes.coerceIn(10, 480),
                 notes = notes.trim(),
                 colorIndex = colorIndex,
+                isArchived = existingPlan?.isArchived ?: false,
+                createdAtMillis = existingPlan?.createdAtMillis ?: System.currentTimeMillis(),
             )
             if (existingId != null && existingId > 0L) {
                 repository.updatePlan(entity)
@@ -312,7 +367,7 @@ class MainViewModel @JvmOverloads constructor(
         val current = uiState.value.activeTimer
         if (!current.isActive) return
         val now = System.currentTimeMillis()
-        val elapsedSeconds = current.currentElapsedSeconds(now).coerceAtLeast(60L)
+        val elapsedSeconds = current.currentElapsedSeconds(now).coerceAtLeast(1L)
         val startMillis = now - (elapsedSeconds * 1000L)
         viewModelScope.launch {
             repository.insertActivityLog(
@@ -356,8 +411,8 @@ class MainViewModel @JvmOverloads constructor(
     ) {
         val cleanTitle = title.trim().ifEmpty { category.titleFa }
         val safeDurationMin = durationMinutes.coerceIn(1, 1440)
-        val dayStartMillis = epochDayToMidnightMillis(epochDay)
-        val startMillis = dayStartMillis + (startMinuteOfDay.coerceIn(0, 1439) * 60_000L)
+        val safeStartMinute = startMinuteOfDay.coerceIn(0, 1439)
+        val startMillis = epochDayAndMinuteToMillis(epochDay, safeStartMinute)
         val endMillis = startMillis + (safeDurationMin * 60_000L)
 
         viewModelScope.launch {
@@ -386,11 +441,11 @@ class MainViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun epochDayToMidnightMillis(epochDay: Long): Long {
+    private fun epochDayAndMinuteToMillis(epochDay: Long, minuteOfDay: Int): Long {
         val (gy, gm, gd) = JalaliCalendar.epochDayToGregorian(epochDay)
-        val cal = java.util.Calendar.getInstance()
-        cal.set(gy, gm - 1, gd, 0, 0, 0)
-        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val cal = Calendar.getInstance()
+        cal.set(gy, gm - 1, gd, minuteOfDay / 60, minuteOfDay % 60, 0)
+        cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis
     }
 
@@ -399,7 +454,6 @@ class MainViewModel @JvmOverloads constructor(
         val tasks: List<DailyTaskEntity>,
         val logs: List<ActivityLogEntity>,
         val goalMinutes: Int,
-        val timer: ActiveTimerSnapshot,
     )
 
     private data class FilterBundle(
@@ -407,5 +461,14 @@ class MainViewModel @JvmOverloads constructor(
         val offset: Int,
         val categoryFilter: PlanCategory?,
         val periodFilter: PlanPeriodType?,
+    )
+
+    private data class AnalyticsBundle(
+        val todayEpochDay: Long,
+        val data: DataBundle,
+        val filters: FilterBundle,
+        val todayTasks: List<DailyTaskEntity>,
+        val todayAnalytics: PeriodAnalytics,
+        val selectedAnalytics: PeriodAnalytics,
     )
 }
